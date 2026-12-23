@@ -387,6 +387,34 @@ async def test_runner_streaming_and_chat_only_timeouts(make_provider, monkeypatc
                 assert result.final_content == "Tool budget exhausted."
 
 
+async def test_chat_stream_returns_tools_in_index_order_without_delaying_deltas(chat_sdk):
+    stream = _ControlledChatStream([
+        _chat_event({"tool_calls": [
+            {"index": 1, "id": "second", "function": {"name": "read_file", "arguments": '{"path":'}},
+        ]}),
+        _chat_event({"tool_calls": [
+            {"index": 0, "id": "first", "function": {"name": "write_file", "arguments": '{"path":"a.txt"}'}},
+            {"index": 1, "function": {"arguments": '"b.txt"}'}},
+        ]}),
+        _chat_event({}, finish="tool_calls"),
+    ])
+    provider, _ = chat_sdk([stream])
+    indices = []
+
+    async def on_tool_delta(delta):
+        indices.append(delta["index"])
+
+    result = await provider.chat_stream(
+        [{"role": "user", "content": "work"}], on_tool_call_delta=on_tool_delta,
+    )
+
+    assert indices == [1, 0, 1]
+    assert [(call.id, call.name, call.arguments) for call in result.tool_calls] == [
+        ("first", "write_file", {"path": "a.txt"}),
+        ("second", "read_file", {"path": "b.txt"}),
+    ]
+
+
 async def test_chat_sdk_stream_parsing_deltas_and_chunk_gc(chat_sdk, monkeypatch):
     stream = _ControlledChatStream([
         _chat_event({

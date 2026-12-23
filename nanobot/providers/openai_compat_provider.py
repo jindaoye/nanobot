@@ -1790,7 +1790,9 @@ class OpenAICompatProvider(LLMProvider):
 
         def finish(self) -> LLMResponse:
             seen_ids: set[str] = set()
-            for buf in self._tool_calls.values():
+            # Deltas can arrive out of order. Resolve duplicate IDs in the same order as dispatch.
+            ordered_calls = [self._tool_calls[i] for i in sorted(self._tool_calls)]
+            for buf in ordered_calls:
                 if not buf["id"] or buf["id"] in seen_ids:
                     buf["id"] = _short_tool_id()
                 seen_ids.add(buf["id"])
@@ -1803,7 +1805,7 @@ class OpenAICompatProvider(LLMProvider):
                     provider_specific_fields=buf.get("prov"),
                     function_provider_specific_fields=buf.get("fn_prov"),
                 )
-                for buf in self._tool_calls.values()
+                for buf in ordered_calls
             ]
             return LLMResponse(
                 content="".join(self._content_parts) or None,
